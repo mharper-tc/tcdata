@@ -85,6 +85,24 @@ new ticker; existing tickers are never overwritten.
   Use this for metrics that make sense summed together (e.g. a set of
   percentages that add to 100%, or category counts). Keep unrelated metrics
   in separate datasets rather than mixing them into one stacked chart.
+- `"interactive"` — several metrics on different scales, one at a time, with
+  buttons to switch between them.
+- `"multi_line"` — several metrics on the same scale drawn together as
+  separate lines (e.g. one product's price against each competitor's), with
+  buttons that show or hide each line.
+
+`default_metrics` sets what the chart opens on: the lines a `"multi_line"`
+chart shows by default (every metric if not set), or the metric an
+`"interactive"` chart opens on (the first listed):
+
+```python
+tcdata.update_dataset(
+    dataset_id=238,
+    chart_type="multi_line",
+    default_metrics=["Coles - Cobram Estate Classic EVOO 750mL (A$/L)",
+                     "Coles - Bertolli EVOO 750mL (A$/L)"],
+)
+```
 
 To change an existing dataset's chart type (or name/description/frequency/
 coverage) without recreating it and losing its pushed history:

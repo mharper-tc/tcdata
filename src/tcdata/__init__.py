@@ -17,7 +17,7 @@ import os
 import requests
 import pandas as pd
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 DEFAULT_URL = "https://web-production-80d10.up.railway.app"
 
@@ -40,6 +40,14 @@ def _headers() -> dict:
     return {"X-API-Key": _api_key()}
 
 
+CHART_TYPES = ("line", "stacked_bar", "interactive", "multi_line")
+
+
+def _check_chart_type(chart_type: str) -> None:
+    if chart_type not in CHART_TYPES:
+        raise ValueError("chart_type must be 'line', 'stacked_bar', 'interactive' or 'multi_line'")
+
+
 def create_dataset(
     ticker: str,
     name: str,
@@ -50,6 +58,7 @@ def create_dataset(
     coverage: str | None = None,
     company_name: str | None = None,
     company_sector: str | None = None,
+    default_metrics: list[str] | None = None,
 ) -> dict:
     """
     Create a new dataset you'll then push/attach data to. Returns the created
@@ -58,7 +67,7 @@ def create_dataset(
     kind is "timeseries" for push() data or "file" for attach() (PDF/CSV)
     datasets.
 
-    chart_type ("line", "stacked_bar", or "interactive") only matters for
+    chart_type ("line", "stacked_bar", "interactive" or "multi_line") only matters for
     kind="timeseries" -- it controls how the frontend charts this dataset's
     metrics. "stacked_bar" plots every metric in this dataset as a stacked
     segment per date, so keep metrics that should chart together (e.g. a set
@@ -66,7 +75,13 @@ def create_dataset(
     with unrelated metrics. "interactive" is for a dataset with more than one
     unrelated metric column (e.g. "100G Enabled" and "Enabled Locations") --
     it shows one metric at a time as a line chart, with buttons to switch
-    between columns.
+    between columns. "multi_line" draws several metrics on the same axes
+    (e.g. one product's price against each competitor's), with buttons that
+    show or hide each line.
+
+    default_metrics lists the metrics the chart opens on: the lines a
+    "multi_line" chart shows by default (every metric if not set), or the
+    metric an "interactive" chart opens on (the first listed).
 
     If this is the first dataset created for this ticker, a companies row is
     auto-created too (so the stock page has something to show) -- pass
@@ -76,8 +91,7 @@ def create_dataset(
     """
     if kind not in ("timeseries", "file"):
         raise ValueError("kind must be 'timeseries' or 'file'")
-    if chart_type not in ("line", "stacked_bar", "interactive"):
-        raise ValueError("chart_type must be 'line', 'stacked_bar', or 'interactive'")
+    _check_chart_type(chart_type)
 
     resp = requests.post(
         f"{_base_url()}/datasets",
@@ -91,6 +105,7 @@ def create_dataset(
             "coverage": coverage,
             "company_name": company_name,
             "company_sector": company_sector,
+            "default_metrics": default_metrics,
         },
         headers=_headers(),
         timeout=30,
@@ -106,15 +121,17 @@ def update_dataset(
     frequency: str | None = None,
     coverage: str | None = None,
     chart_type: str | None = None,
+    default_metrics: list[str] | None = None,
 ) -> dict:
     """
     Change an existing dataset's metadata -- e.g. switching chart_type from
-    "line" to "stacked_bar" or "interactive" -- without recreating it and
-    losing its pushed history. Only pass the fields you want to change; the
-    rest are left as-is.
+    "line" to "stacked_bar", "interactive" or "multi_line" -- without
+    recreating it and losing its pushed history. Only pass the fields you
+    want to change; the rest are left as-is. default_metrics=[] clears the
+    defaults.
     """
-    if chart_type is not None and chart_type not in ("line", "stacked_bar", "interactive"):
-        raise ValueError("chart_type must be 'line', 'stacked_bar', or 'interactive'")
+    if chart_type is not None:
+        _check_chart_type(chart_type)
 
     fields = {
         "name": name,
@@ -122,6 +139,7 @@ def update_dataset(
         "frequency": frequency,
         "coverage": coverage,
         "chart_type": chart_type,
+        "default_metrics": default_metrics,
     }
     updates = {k: v for k, v in fields.items() if v is not None}
     if not updates:
