@@ -90,6 +90,17 @@ new ticker; existing tickers are never overwritten.
 - `"multi_line"` — several metrics on the same scale drawn together as
   separate lines (e.g. one product's price against each competitor's), with
   buttons that show or hide each line.
+- `"interactive_bar"` — like `"interactive"`, one metric at a time picked by
+  buttons, but drawn as bars; negative values hang below zero.
+
+Datasets that share a `toggle_group` show as one card on the stock page with a
+switch between them, each named by its `toggle_label`; `sort_order` sets the
+card order (lowest first):
+
+```python
+tcdata.update_dataset(dataset_id=241, toggle_group="cbo-premium", toggle_label="Coles", sort_order=3)
+tcdata.update_dataset(dataset_id=242, toggle_group="cbo-premium", toggle_label="Woolworths", sort_order=3)
+```
 
 `default_metrics` sets what the chart opens on: the lines a `"multi_line"`
 chart shows by default (every metric if not set), or the metric an
@@ -149,6 +160,20 @@ tcdata.push(
     column_formats={"close": "usd", "adj_close": "usd"},
 )
 ```
+
+#### Optional: flag estimated values
+
+If some values were filled in rather than captured (e.g. a 1-2 day gap filled
+where the price was the same either side), pass `estimated`: a dataframe with
+the same `date` column and `True` in each filled cell. Charts draw those values
+dashed (lines) or hatched (bars) and the hover says Estimated:
+
+```python
+est = pd.DataFrame({"date": ["2026-08-18"], "close": [True]})
+tcdata.push(dataset_id=dataset["id"], df=df, estimated=est)
+```
+
+Re-pushing a date and metric without the flag clears it.
 
 ### 3. Attach a file (PDF/CSV)
 

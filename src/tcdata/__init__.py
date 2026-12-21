@@ -17,7 +17,7 @@ import os
 import requests
 import pandas as pd
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 DEFAULT_URL = "https://web-production-80d10.up.railway.app"
 
@@ -40,12 +40,14 @@ def _headers() -> dict:
     return {"X-API-Key": _api_key()}
 
 
-CHART_TYPES = ("line", "stacked_bar", "interactive", "multi_line")
+CHART_TYPES = ("line", "stacked_bar", "interactive", "multi_line", "interactive_bar")
 
 
 def _check_chart_type(chart_type: str) -> None:
     if chart_type not in CHART_TYPES:
-        raise ValueError("chart_type must be 'line', 'stacked_bar', 'interactive' or 'multi_line'")
+        raise ValueError(
+            "chart_type must be 'line', 'stacked_bar', 'interactive', 'multi_line' or 'interactive_bar'"
+        )
 
 
 def create_dataset(
@@ -59,6 +61,9 @@ def create_dataset(
     company_name: str | None = None,
     company_sector: str | None = None,
     default_metrics: list[str] | None = None,
+    toggle_group: str | None = None,
+    toggle_label: str | None = None,
+    sort_order: int | None = None,
 ) -> dict:
     """
     Create a new dataset you'll then push/attach data to. Returns the created
@@ -77,11 +82,17 @@ def create_dataset(
     it shows one metric at a time as a line chart, with buttons to switch
     between columns. "multi_line" draws several metrics on the same axes
     (e.g. one product's price against each competitor's), with buttons that
-    show or hide each line.
+    show or hide each line. "interactive_bar" is "interactive" drawn as bars
+    (one metric at a time, negative values hang below zero).
 
     default_metrics lists the metrics the chart opens on: the lines a
     "multi_line" chart shows by default (every metric if not set), or the
     metric an "interactive" chart opens on (the first listed).
+
+    Datasets sharing a toggle_group show as one card on the stock page with a
+    switch between them, each labelled by its toggle_label (e.g. "Coles" /
+    "Woolworths"). sort_order sets the card order on the stock page (lowest
+    first).
 
     If this is the first dataset created for this ticker, a companies row is
     auto-created too (so the stock page has something to show) -- pass
@@ -106,6 +117,9 @@ def create_dataset(
             "company_name": company_name,
             "company_sector": company_sector,
             "default_metrics": default_metrics,
+            "toggle_group": toggle_group,
+            "toggle_label": toggle_label,
+            "sort_order": sort_order,
         },
         headers=_headers(),
         timeout=30,
@@ -122,13 +136,16 @@ def update_dataset(
     coverage: str | None = None,
     chart_type: str | None = None,
     default_metrics: list[str] | None = None,
+    toggle_group: str | None = None,
+    toggle_label: str | None = None,
+    sort_order: int | None = None,
 ) -> dict:
     """
     Change an existing dataset's metadata -- e.g. switching chart_type from
     "line" to "stacked_bar", "interactive" or "multi_line" -- without
     recreating it and losing its pushed history. Only pass the fields you
     want to change; the rest are left as-is. default_metrics=[] clears the
-    defaults.
+    defaults; toggle_group="" takes the dataset out of its switch group.
     """
     if chart_type is not None:
         _check_chart_type(chart_type)
@@ -140,6 +157,9 @@ def update_dataset(
         "coverage": coverage,
         "chart_type": chart_type,
         "default_metrics": default_metrics,
+        "toggle_group": toggle_group,
+        "toggle_label": toggle_label,
+        "sort_order": sort_order,
     }
     updates = {k: v for k, v in fields.items() if v is not None}
     if not updates:
@@ -160,6 +180,7 @@ def push(
     df: pd.DataFrame,
     date_column: str = "date",
     column_formats: dict[str, str] | None = None,
+    estimated: pd.DataFrame | None = None,
 ) -> dict:
     """
     Push a WIDE time-series dataframe to the platform.
@@ -175,6 +196,17 @@ def push(
     column_formats optionally maps metric name -> display format
     (e.g. {"avg_price": "usd", "sku_count": "number"}), stored on the
     dataset so the frontend knows how to render each metric.
+
+    estimated optionally flags filled-in values (e.g. a 1-2 day gap filled
+    where the price was the same either side): a dataframe with the same date
+    column and True in each metric cell that was filled, e.g.
+
+        date        avg_price   sku_count
+        2026-08-16  True        False
+
+    Missing cells count as not estimated. Charts draw estimated values dashed
+    (lines) or hatched (bars), labelled Estimated. Pushing the same date and
+    metric again without the flag clears it.
     """
     if date_column not in df.columns:
         raise ValueError(
@@ -187,14 +219,27 @@ def push(
         value_name="value",
     ).dropna(subset=["value"])
 
-    rows = [
-        {
+    flagged: set[tuple[str, str]] = set()
+    if estimated is not None:
+        if date_column not in estimated.columns:
+            raise ValueError(f"estimated must have a '{date_column}' column")
+        est = estimated.melt(id_vars=[date_column], var_name="metric", value_name="flag")
+        flagged = {
+            (str(pd.to_datetime(r[date_column]).date()), str(r["metric"]))
+            for _, r in est.iterrows()
+            if pd.notna(r["flag"]) and bool(r["flag"])
+        }
+
+    rows = []
+    for _, r in narrow.iterrows():
+        row = {
             "date": str(pd.to_datetime(r[date_column]).date()),
             "metric": str(r["metric"]),
             "value": float(r["value"]),
         }
-        for _, r in narrow.iterrows()
-    ]
+        if (row["date"], row["metric"]) in flagged:
+            row["estimated"] = True
+        rows.append(row)
 
     if not rows:
         raise ValueError("no data rows to push after melting")
